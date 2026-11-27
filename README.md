@@ -134,6 +134,38 @@ bash scripts/install.sh --channel dev --dry-run
 应用设置页的 “Install Service” 按钮在当前版本理论上也能用（走 pkexec/sudo），但它依赖
 GUI 旁边能找到 sidecar 且会按自己的规则选内核；脚本方案对 dev 渠道更可控。**不要混用两种方式**。
 
+### TUN 打开后“不通”：节点域名被 fake-ip 解析
+
+现象：`Mihomo` 网卡和 `ip rule` / 表 2022 路由都正常，但国外网站全部超时，日志出现
+TLS handshake eof；而显式 HTTP 代理（`127.0.0.1:7897`）可能正常。
+
+原因：订阅里的**节点服务器域名也被 fake-ip 解析成 `198.18.x.x`**，mihomo 连接节点时
+流量又被策略路由送回自己的 TUN，形成环路。
+
+注意：Clash Verge 会**丢弃扩展配置(Merge)/脚本里由应用接管的 DNS 字段**
+（`dns.fake-ip-filter`、`dns.nameserver-policy` 等，界面会提示“这些值已被丢弃”）。
+这些字段只能写进应用自己管理的 DNS 设置文件：
+
+`~/.local/share/io.github.clash-verge-rev.clash-verge-rev/dns_config.yaml`
+
+```yaml
+dns:
+  fake-ip-filter:
+    - '+.你的节点域名后缀'      # 例如 +.thiz.top
+  proxy-server-nameserver:     # 让节点域名用真实 DNS 解析
+    - https://dns.alidns.com/dns-query
+    - 223.5.5.5
+  nameserver-policy:
+    "+.你的节点域名后缀": https://dns.alidns.com/dns-query
+```
+
+退出并重新启动 GUI，验证节点域名不再返回 `198.18.x.x`：
+
+```bash
+getent ahostsv4 你的节点域名
+curl https://www.gstatic.com/generate_204   # 期望 204
+```
+
 ### TUN 的内核驱动（tun.ko）也要更新
 
 TUN 不是纯用户态功能：mihomo 需要打开 `/dev/net/tun` 并由内核创建虚拟网卡。
